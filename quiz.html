@@ -572,7 +572,7 @@
         </section>
 
         <div class="timer-row">
-            <div class="timer" id="timer">Tiempo restante: <span id="timeLeft">8</span>s</div>
+            <div class="timer" id="timer">Tiempo restante: <span id="timeLeft">10</span>s</div>
             <div class="timer" id="nextWordTimer">Siguiente tarjeta en: <span id="nextWordCountdown">5</span>s</div>
         </div>
 
@@ -624,18 +624,40 @@
         }
 
         // Valor inicial (se ajusta luego con `responseTime` y modo auditivo al cargar el vocabulario).
-        let timeLeft = 8;
+        let timeLeft = 10;
         let timerInterval;
         let autoMode = false; // Modo automático desactivado por defecto
         let auditoryMode = false; // Modo auditivo desactivado por defecto
-        let progressInterval;
         let speechSynthesis = window.speechSynthesis;
         let currentUtterance = null;
         let isPlaying = false;
-        let autoModeTimer = null;
         let nextWordCountdown = 5;
         let countdownInterval = null;
-        let responseTime = 8; // Tiempo configurable en segundos
+        let responseTime = 10; // Tiempo configurable en segundos
+
+        function readStorage(key) {
+            try {
+                return localStorage.getItem(key);
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function writeStorage(key, value) {
+            try {
+                localStorage.setItem(key, value);
+            } catch (e) {
+                // Storage no disponible (modo privado o cuota llena)
+            }
+        }
+
+        function removeStorage(key) {
+            try {
+                localStorage.removeItem(key);
+            } catch (e) {
+                // Storage no disponible
+            }
+        }
 
         // Wake Lock API (mantener pantalla activa en móviles; sin mensajes en UI).
         let wakeLock = null;
@@ -654,22 +676,14 @@
         }
 
         function isWakeLockAutoDisabled() {
-            try {
-                return localStorage.getItem('popquiz_wakeLockDisabled') === '1';
-            } catch (e) {
-                return false;
-            }
+            return readStorage('popquiz_wakeLockDisabled') === '1';
         }
 
         function setWakeLockAutoDisabled(disabled) {
-            try {
-                if (disabled) {
-                    localStorage.setItem('popquiz_wakeLockDisabled', '1');
-                } else {
-                    localStorage.removeItem('popquiz_wakeLockDisabled');
-                }
-            } catch (e) {
-                // Ignorar si storage no está disponible
+            if (disabled) {
+                writeStorage('popquiz_wakeLockDisabled', '1');
+            } else {
+                removeStorage('popquiz_wakeLockDisabled');
             }
         }
 
@@ -748,7 +762,7 @@
         }
 
         // Cargar nivel desde localStorage
-        const savedLevel = localStorage.getItem('popquiz_level') || 'intermediate';
+        const savedLevel = readStorage('popquiz_level') || 'intermediate';
 
         // Dataset TSV local (siempre desde este repo)
         const DATASET_BASE = 'data/tsv/';
@@ -1051,16 +1065,14 @@
         }
 
         function showAnswer() {
+            if (vocabulary.length === 0 || (reviewMode && reviewList.length === 0)) {
+                return;
+            }
+
             // Limpiar timer si existe
             if (timerInterval) {
                 clearInterval(timerInterval);
                 timerInterval = null;
-            }
-
-            // Limpiar timer del modo automático si existe
-            if (autoModeTimer) {
-                clearTimeout(autoModeTimer);
-                autoModeTimer = null;
             }
 
             // Limpiar cuenta regresiva si existe
@@ -1089,13 +1101,11 @@
         }
 
         function nextWord() {
-            clearInterval(timerInterval);
-
-            // Limpiar timer del modo automático
-            if (autoModeTimer) {
-                clearTimeout(autoModeTimer);
-                autoModeTimer = null;
+            if (vocabulary.length === 0 || (reviewMode && reviewList.length === 0)) {
+                return;
             }
+
+            clearInterval(timerInterval);
 
             // Limpiar cuenta regresiva
             if (countdownInterval) {
@@ -1225,15 +1235,9 @@
             if (autoMode) {
                 btn.textContent = 'Parar Automático';
                 btn.style.background = 'rgba(255, 0, 0, 0.3)';
-                startAutoMode();
             } else {
                 btn.textContent = 'Modo Automático';
                 btn.style.background = 'rgba(255, 255, 255, 0.2)';
-                // Limpiar timer del modo automático
-                if (autoModeTimer) {
-                    clearTimeout(autoModeTimer);
-                    autoModeTimer = null;
-                }
                 // Limpiar cuenta regresiva
                 if (countdownInterval) {
                     clearInterval(countdownInterval);
@@ -1245,10 +1249,6 @@
         }
 
         function startAutoModeTimer() {
-            // Limpiar timer anterior si existe
-            if (autoModeTimer) {
-                clearTimeout(autoModeTimer);
-            }
             if (countdownInterval) {
                 clearInterval(countdownInterval);
             }
@@ -1271,11 +1271,6 @@
             }, 1000);
         }
 
-        function startAutoMode() {
-            // El modo automático ahora se maneja por eventos de audio
-            // No necesitamos un interval fijo
-        }
-
         function toggleAuditoryMode() {
             auditoryMode = !auditoryMode;
             const btn = document.getElementById('auditoryBtn');
@@ -1283,11 +1278,11 @@
             if (auditoryMode) {
                 btn.textContent = 'Modo Visual';
                 btn.style.background = 'rgba(0, 255, 0, 0.3)';
-                localStorage.setItem('popquiz_mode', 'auditory');
+                writeStorage('popquiz_mode', 'auditory');
             } else {
                 btn.textContent = '100% Auditiva';
                 btn.style.background = 'rgba(255, 255, 255, 0.2)';
-                localStorage.setItem('popquiz_mode', 'visual');
+                writeStorage('popquiz_mode', 'visual');
             }
 
             // Reiniciar el timer con el nuevo tiempo
@@ -1301,8 +1296,7 @@
             const select = document.getElementById('responseTime');
             responseTime = parseInt(select.value);
 
-            // Guardar en localStorage
-            localStorage.setItem('popquiz_responseTime', responseTime);
+            writeStorage('popquiz_responseTime', String(responseTime));
 
             // Reiniciar el timer con el nuevo tiempo
             if (timerInterval) {
@@ -1324,6 +1318,7 @@
 
         function populateReviewSelector() {
             const select = document.getElementById('reviewListSelect');
+            const previousValue = select.value;
             select.innerHTML = '<option value="">-- Selecciona un listado --</option>';
 
             if (vocabulary.length === 0) return;
@@ -1331,11 +1326,11 @@
             // Cargar palabras falladas desde localStorage
             loadFailedWords();
 
-            // Añadir opción para repasar palabras falladas si hay alguna
-            if (failedWords.length > 0) {
+            const levelFailedCount = failedWords.filter((fw) => fw.level === savedLevel).length;
+            if (levelFailedCount > 0) {
                 const failedOption = document.createElement('option');
                 failedOption.value = 'failed';
-                failedOption.textContent = `📚 Palabras Falladas (${failedWords.length})`;
+                failedOption.textContent = `📚 Palabras Falladas (${levelFailedCount})`;
                 select.appendChild(failedOption);
             }
 
@@ -1349,6 +1344,11 @@
                 option.value = i;
                 option.textContent = `Listado ${i + 1}: Palabras ${startIndex + 1}-${endIndex + 1}`;
                 select.appendChild(option);
+            }
+
+            const stillExists = Array.from(select.options).some((option) => option.value === previousValue);
+            if (stillExists) {
+                select.value = previousValue;
             }
         }
 
@@ -1396,8 +1396,7 @@
                 // Guardar la palabra fallada
                 failedWords.push(candidate);
 
-                // Guardar en localStorage
-                localStorage.setItem('popquiz_failedWords', JSON.stringify(failedWords));
+                writeStorage('popquiz_failedWords', JSON.stringify(failedWords));
 
                 // Actualizar el selector de repaso
                 populateReviewSelector();
@@ -1424,7 +1423,7 @@
         }
 
         function loadFailedWords() {
-            const saved = localStorage.getItem('popquiz_failedWords');
+            const saved = readStorage('popquiz_failedWords');
             if (saved) {
                 try {
                     failedWords = JSON.parse(saved);
@@ -1439,19 +1438,25 @@
         function clearFailedWords() {
             loadFailedWords();
 
-            if (failedWords.length === 0) {
-                alert('No hay palabras falladas guardadas.');
+            const levelName = levelNames[savedLevel] || savedLevel;
+            const currentLevelFailed = failedWords.filter((fw) => fw.level === savedLevel);
+
+            if (currentLevelFailed.length === 0) {
+                alert(`No hay palabras falladas guardadas en ${levelName}.`);
                 return;
             }
 
-            const confirmMessage = `¿Estás seguro de que quieres eliminar las ${failedWords.length} palabras falladas guardadas?`;
+            const confirmMessage = `¿Eliminar las ${currentLevelFailed.length} palabras falladas de ${levelName}?`;
             if (!confirm(confirmMessage)) {
                 return;
             }
 
-            // Limpiar localStorage
-            localStorage.removeItem('popquiz_failedWords');
-            failedWords = [];
+            failedWords = failedWords.filter((fw) => fw.level !== savedLevel);
+            if (failedWords.length === 0) {
+                removeStorage('popquiz_failedWords');
+            } else {
+                writeStorage('popquiz_failedWords', JSON.stringify(failedWords));
+            }
 
             // Si está en modo repaso con palabras falladas, salir de ese modo
             const select = document.getElementById('reviewListSelect');
@@ -1469,7 +1474,7 @@
             // Actualizar el selector de repaso
             populateReviewSelector();
 
-            alert('Palabras falladas eliminadas correctamente.');
+            alert(`Palabras falladas de ${levelName} eliminadas.`);
         }
 
         function selectReviewList() {
@@ -1606,10 +1611,6 @@
                 clearInterval(timerInterval);
                 timerInterval = null;
             }
-            if (autoModeTimer) {
-                clearTimeout(autoModeTimer);
-                autoModeTimer = null;
-            }
             if (countdownInterval) {
                 clearInterval(countdownInterval);
                 countdownInterval = null;
@@ -1729,7 +1730,7 @@
 
                 // Inicializar el timer y modo automático
                 // Cargar configuración desde localStorage
-                const savedMode = localStorage.getItem('popquiz_mode');
+                const savedMode = readStorage('popquiz_mode');
                 if (savedMode === 'auditory') {
                     // Activar modo auditivo si se guardó
                     auditoryMode = true;
@@ -1739,9 +1740,10 @@
                 }
 
                 // Cargar tiempo de respuesta guardado
-                const savedResponseTime = localStorage.getItem('popquiz_responseTime');
-                if (savedResponseTime) {
-                    responseTime = parseInt(savedResponseTime);
+                const savedResponseTime = readStorage('popquiz_responseTime');
+                const parsedResponseTime = parseInt(savedResponseTime, 10);
+                if (savedResponseTime && !Number.isNaN(parsedResponseTime)) {
+                    responseTime = parsedResponseTime;
                     const responseTimeSelect = document.getElementById('responseTime');
                     responseTimeSelect.value = savedResponseTime;
                 }

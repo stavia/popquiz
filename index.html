@@ -432,10 +432,12 @@
         }
 
         function startQuiz(level) {
-            // Guardar configuración en localStorage
-            localStorage.setItem('popquiz_level', level);
+            try {
+                localStorage.setItem('popquiz_level', level);
+            } catch (e) {
+                // Sin storage el quiz abre el nivel por defecto.
+            }
 
-            // Redirigir al quiz (archivo estático)
             window.location.href = 'quiz.html';
         }
     </script>

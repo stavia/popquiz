@@ -1,7 +1,7 @@
 /* PopQuiz PWA Service Worker */
 /* eslint-disable no-restricted-globals */
 
-const VERSION = 'v2';
+const VERSION = 'v3';
 const PRECACHE_NAME = `popquiz-precache-${VERSION}`;
 const RUNTIME_NAME = `popquiz-runtime-${VERSION}`;
 
@@ -49,8 +49,14 @@ function isTsvRequest(url) {
   return url.pathname.endsWith('.tsv');
 }
 
+async function cacheIfOk(cache, request, response) {
+  if (response && response.ok) {
+    await cache.put(request, response.clone());
+  }
+}
+
 // Strategy:
-// - HTML navigations: network-first, fallback to cached index.html.
+// - HTML navigations: network-first, then the cached page, then index.html.
 // - TSV local data: stale-while-revalidate, so it can work offline after first load.
 // - Everything else (same-origin): cache-first (runtime), fallback to network.
 self.addEventListener('fetch', (event) => {
@@ -63,16 +69,22 @@ self.addEventListener('fetch', (event) => {
   if (isNavigationRequest(request)) {
     event.respondWith(
       (async () => {
+        const runtime = await caches.open(RUNTIME_NAME);
+        const precache = await caches.open(PRECACHE_NAME);
+
         try {
           const network = await fetch(request);
-          const cache = await caches.open(RUNTIME_NAME);
-          cache.put(request, network.clone());
-          return network;
+          await cacheIfOk(runtime, request, network);
+          if (network.ok) return network;
         } catch (e) {
-          const cache = await caches.open(PRECACHE_NAME);
-          const fallback = await cache.match('./index.html');
-          return fallback || Response.error();
+          // Sin red: seguir con la caché.
         }
+
+        const cachedPage = (await runtime.match(request)) || (await precache.match(request));
+        if (cachedPage) return cachedPage;
+
+        const fallback = await precache.match('./index.html');
+        return fallback || Response.error();
       })()
     );
     return;
@@ -88,7 +100,8 @@ self.addEventListener('fetch', (event) => {
         const fetchPromise = (async () => {
           try {
             const network = await fetch(request);
-            cache.put(request, network.clone());
+            if (!network.ok) return undefined;
+            await cache.put(request, network.clone());
             return network;
           } catch (e) {
             return undefined;
@@ -101,16 +114,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin assets/API: cache-first runtime.
+  // Same-origin assets: cache-first runtime, then network.
   if (url.origin === self.location.origin) {
     event.respondWith(
       (async () => {
         const cache = await caches.open(RUNTIME_NAME);
         const cached = await cache.match(request);
         if (cached) return cached;
-        const network = await fetch(request);
-        cache.put(request, network.clone());
-        return network;
+
+        try {
+          const network = await fetch(request);
+          await cacheIfOk(cache, request, network);
+          return network;
+        } catch (e) {
+          return Response.error();
+        }
       })()
     );
   }
